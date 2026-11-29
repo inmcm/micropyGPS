@@ -177,6 +177,15 @@ class MicropyGPS(object):
         Updates UTC timestamp, latitude, longitude, Course, Speed, Date, and fix status
         """
 
+        # Reject invalid fixes before accepting their date or timestamp.
+        if self.gps_segments[2] != 'A':
+            self._latitude = [0, 0.0, 'N']
+            self._longitude = [0, 0.0, 'W']
+            self.speed = [0.0, 0.0, 0.0]
+            self.course = 0.0
+            self.valid = False
+            return False
+
         # UTC Timestamp
         try:
             utc_string = self.gps_segments[1]
@@ -209,65 +218,55 @@ class MicropyGPS(object):
         except ValueError:  # Bad Date stamp value present
             return False
 
-        # Check Receiver Data Valid Flag
-        if self.gps_segments[2] == 'A':  # Data from Receiver is Valid/Has Fix
+        # Longitude / Latitude
+        try:
+            # Latitude
+            l_string = self.gps_segments[3]
+            lat_degs = int(l_string[0:2])
+            lat_mins = float(l_string[2:])
+            lat_hemi = self.gps_segments[4]
 
-            # Longitude / Latitude
-            try:
-                # Latitude
-                l_string = self.gps_segments[3]
-                lat_degs = int(l_string[0:2])
-                lat_mins = float(l_string[2:])
-                lat_hemi = self.gps_segments[4]
+            # Longitude
+            l_string = self.gps_segments[5]
+            lon_degs = int(l_string[0:3])
+            lon_mins = float(l_string[3:])
+            lon_hemi = self.gps_segments[6]
+        except ValueError:
+            return False
 
-                # Longitude
-                l_string = self.gps_segments[5]
-                lon_degs = int(l_string[0:3])
-                lon_mins = float(l_string[3:])
-                lon_hemi = self.gps_segments[6]
-            except ValueError:
-                return False
+        if lat_hemi not in self.__HEMISPHERES:
+            return False
 
-            if lat_hemi not in self.__HEMISPHERES:
-                return False
+        if lon_hemi not in self.__HEMISPHERES:
+            return False
 
-            if lon_hemi not in self.__HEMISPHERES:
-                return False
+        # Speed
+        try:
+            spd_knt = float(self.gps_segments[7])
+        except ValueError:
+            return False
 
-            # Speed
-            try:
-                spd_knt = float(self.gps_segments[7])
-            except ValueError:
-                return False
+        # Course
+        try:
+            if self.gps_segments[8]:
+                course = float(self.gps_segments[8])
+            else:
+                course = 0.0
+        except ValueError:
+            return False
 
-            # Course
-            try:
-                if self.gps_segments[8]:
-                    course = float(self.gps_segments[8])
-                else:
-                    course = 0.0
-            except ValueError:
-                return False
+        # TODO - Add Magnetic Variation
 
-            # TODO - Add Magnetic Variation
+        # Update Object Data
+        self._latitude = [lat_degs, lat_mins, lat_hemi]
+        self._longitude = [lon_degs, lon_mins, lon_hemi]
+        # Include mph and hm/h
+        self.speed = [spd_knt, spd_knt * 1.151, spd_knt * 1.852]
+        self.course = course
+        self.valid = True
 
-            # Update Object Data
-            self._latitude = [lat_degs, lat_mins, lat_hemi]
-            self._longitude = [lon_degs, lon_mins, lon_hemi]
-            # Include mph and hm/h
-            self.speed = [spd_knt, spd_knt * 1.151, spd_knt * 1.852]
-            self.course = course
-            self.valid = True
-
-            # Update Last Fix Time
-            self.new_fix_time()
-
-        else:  # Clear Position Data if Sentence is 'Invalid'
-            self._latitude = [0, 0.0, 'N']
-            self._longitude = [0, 0.0, 'W']
-            self.speed = [0.0, 0.0, 0.0]
-            self.course = 0.0
-            self.valid = False
+        # Update Last Fix Time
+        self.new_fix_time()
 
         return True
 

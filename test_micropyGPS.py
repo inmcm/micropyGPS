@@ -8,6 +8,7 @@ Tests for micropyGPS module
 # MIT License (MIT) - see LICENSE file
 """
 import hashlib
+import pytest
 from micropyGPS import MicropyGPS
 
 test_RMC = ['$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\n',
@@ -436,3 +437,50 @@ def test_coordinate_representations():
     assert my_gps.latitude_string() == """53° 21' 41" N"""
     assert my_gps.longitude_string() == """6° 30' 20" W"""
     print('Degrees Minutes Seconds Longitude:', my_gps.longitude_string())
+
+
+def _feed_rmc(gps, body):
+    checksum = 0
+    for char in body:
+        checksum ^= ord(char)
+    accepted = []
+    for char in '$%s*%02X\r\n' % (body, checksum):
+        result = gps.update(char)
+        if result:
+            accepted.append(result)
+    return accepted
+
+
+@pytest.mark.parametrize('talker', ['GP', 'GL', 'GN'])
+@pytest.mark.parametrize('status', ['V', '', 'X'])
+@pytest.mark.parametrize('invalid_time,invalid_date', [('235959', '311299'), ('', ''), ('bad', 'bad')])
+def test_invalid_rmc_preserves_clock_and_clears_fix(talker, status, invalid_time, invalid_date):
+    gps = MicropyGPS()
+    valid = talker + 'RMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W'
+    assert _feed_rmc(gps, valid) == [talker + 'RMC']
+    timestamp = gps.timestamp[:]
+    date = gps.date
+    fix_time = gps.fix_time
+    invalid = talker + 'RMC,%s,%s,4807.038,N,01131.000,E,022.4,084.4,%s,003.1,W' % (
+        invalid_time, status, invalid_date)
+    assert _feed_rmc(gps, invalid) == []
+    assert gps.timestamp == timestamp
+    assert gps.date == date
+    assert not gps.valid
+    assert gps._latitude == [0, 0.0, 'N']
+    assert gps._longitude == [0, 0.0, 'W']
+    assert gps.speed == [0.0, 0.0, 0.0]
+    assert gps.course == 0
+    assert gps.fix_time == fix_time
+    assert _feed_rmc(gps, valid) == [talker + 'RMC']
+    assert gps.valid
+    assert gps.latitude == [48, 7.038, 'N']
+
+
+def test_invalid_rmc_on_first_power_up_does_not_set_clock():
+    gps = MicropyGPS()
+    timestamp, date = gps.timestamp[:], gps.date[:]
+    assert _feed_rmc(gps, 'GPRMC,235959,V,,,,,,,311299,,,N') == []
+    assert gps.timestamp == timestamp
+    assert gps.date == date
+    assert not gps.valid
